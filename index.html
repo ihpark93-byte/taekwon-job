@@ -1024,7 +1024,7 @@ svg{display:block}
           <button class="btn btn--line" type="button" data-close>취소</button>
           <button class="btn btn--navy" type="submit">사전 등록 접수하기</button>
         </div>
-        <p class="form-foot">베타 오픈 버전입니다. 현재 사전 등록은 이 기기(브라우저)에만 임시 저장되며, 문의·접수 연결은 곧 오픈될 예정입니다.</p>
+        <p class="form-foot">입력하신 내용은 태권잡 운영팀의 접수 시트로 바로 전달됩니다. 결제 정보는 받지 않습니다.</p>
       </form>
 
       <form id="form-jobseeker" class="form-grid" role="tabpanel" aria-labelledby="tab-jobseeker" hidden novalidate>
@@ -1092,17 +1092,17 @@ svg{display:block}
           <button class="btn btn--line" type="button" data-close>취소</button>
           <button class="btn btn--gold" type="submit">인재 등록 접수하기</button>
         </div>
-        <p class="form-foot">베타 오픈 버전입니다. 현재 사전 등록은 이 기기(브라우저)에만 임시 저장되며, 문의·접수 연결은 곧 오픈될 예정입니다.</p>
+        <p class="form-foot">입력하신 내용은 태권잡 운영팀의 접수 시트로 바로 전달됩니다. 연락처는 동의한 경우에만 도장에 전달됩니다.</p>
       </form>
 
       <div class="success" id="success-panel" hidden>
         <div class="success__mark">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg>
         </div>
-        <h4>사전 등록 내용이 저장되었습니다</h4>
-        <p>남겨 주신 내용은 이 기기에 보관되며, 문의·접수 연결이 오픈되면 운영팀으로 전달되도록 안내드리겠습니다.<br>아래 접수번호를 기억해 주세요.</p>
+        <h4 id="success-title">사전 등록이 정상 접수되었습니다</h4>
+        <p id="success-lead">남겨 주신 내용이 태권잡 운영팀으로 접수되었습니다. 확인 후 안내드리겠습니다.<br>아래 접수번호를 기억해 주세요.</p>
         <div class="receipt" id="receipt"></div>
-        <p class="success__note">현재 베타 오픈 버전은 접수 내용을 이 브라우저의 저장소(localStorage)에만 보관하며 외부로 전송하지 않습니다. 문의·접수 연결이 오픈되면 접수 내용이 운영팀으로 전달되도록 연결될 예정입니다.</p>
+        <p class="success__note" id="success-note">접수 내용은 태권잡 운영팀만 확인하며, 정식 오픈 전까지 외부에 공개되지 않습니다.</p>
         <div class="form-actions">
           <button class="btn btn--line" type="button" data-close>닫기</button>
           <button class="btn btn--navy" type="button" id="again-btn">하나 더 등록하기</button>
@@ -1302,6 +1302,73 @@ svg{display:block}
     toast._t = setTimeout(function () { el.classList.remove('is-show'); }, 3200);
   }
 
+  /* ===== Google Forms(접수 시트) 연동 ===== */
+  var TJ_FORM = {
+    action: 'https://docs.google.com/forms/d/e/1FAIpQLSfeon8s8QNOOfe3yvfTQuAkfAHhNxiO8Vtvua7rqfwBmIzQ1w/formResponse',
+    entries: {
+      kind: 'entry.1903581033',
+      name: 'entry.498258080',
+      phone: 'entry.1616826090',
+      region: 'entry.500278874',
+      job: 'entry.1754972735',
+      salary: 'entry.405011663',
+      detail: 'entry.2132039969'
+    }
+  };
+
+  function buildPayload(kind, data) {
+    var e = TJ_FORM.entries;
+    var p = new URLSearchParams();
+    if (kind === 'employer') {
+      p.append(e.kind, '구인자 (도장)');
+      p.append(e.name, data.dojo + (data.manager ? ' (담당 ' + data.manager + ')' : ''));
+      p.append(e.phone, data.phone);
+      p.append(e.region, data.region);
+      p.append(e.job, data.job);
+      p.append(e.salary, [data.salary, data.hours].filter(function (v) { return !!v; }).join(' · '));
+      p.append(e.detail, data.detail || '');
+    } else {
+      p.append(e.kind, '구직자 (사범·실장)');
+      p.append(e.name, data.name);
+      p.append(e.phone, data.phone);
+      p.append(e.region, data.region);
+      p.append(e.job, data.job);
+      p.append(e.salary, '단증 ' + data.rank + ' · 경력 ' + data.career);
+      var memo = [];
+      if (data.skill && data.skill.length) memo.push('특기: ' + data.skill.join(', '));
+      if (data.intro) memo.push(data.intro);
+      p.append(e.detail, memo.join('\n'));
+    }
+    return p.toString();
+  }
+
+  function sendToSheet(kind, data) {
+    return fetch(TJ_FORM.action, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body: buildPayload(kind, data)
+    });
+  }
+
+  function setSendStatus(ok) {
+    var el = document.getElementById('receipt-status');
+    var lead = document.getElementById('success-lead');
+    var note = document.getElementById('success-note');
+    var title = document.getElementById('success-title');
+    if (ok) {
+      if (el) el.textContent = '운영팀 접수 완료';
+      if (title) title.textContent = '사전 등록이 정상 접수되었습니다';
+      if (lead) lead.innerHTML = '남겨 주신 내용이 태권잡 운영팀으로 접수되었습니다. 확인 후 안내드리겠습니다.<br>아래 접수번호를 기억해 주세요.';
+      if (note) note.textContent = '접수 내용은 태권잡 운영팀만 확인하며, 정식 오픈 전까지 외부에 공개되지 않습니다.';
+    } else {
+      if (el) el.textContent = '전송 실패 (이 기기에 보관됨)';
+      if (title) title.textContent = '접수 전송이 완료되지 않았습니다';
+      if (lead) lead.innerHTML = '네트워크 문제로 접수가 전달되지 않았습니다. 남겨 주신 내용은 이 기기에 보관했습니다.<br>아래 접수번호를 기억해 주세요.';
+      if (note) note.textContent = '잠시 후 다시 "사전 등록 접수하기"를 눌러 주세요. 계속 실패하면 이 화면의 접수번호와 함께 운영팀에 알려 주세요.';
+    }
+  }
+
   function handleSubmit(kind, form) {
     form.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -1334,7 +1401,7 @@ svg{display:block}
         data: data
       };
       list.push(rec);
-      var saved = saveStore(list);
+      saveStore(list);
 
       var rows = kind === 'employer'
         ? [['구분', '구인자 (도장)'], ['도장명', data.dojo], ['담당자', data.manager],
@@ -1347,14 +1414,21 @@ svg{display:block}
       rows.forEach(function (r) {
         html += '<div class="receipt__row"><span>' + r[0] + '</span><b>' + (r[1] || '-') + '</b></div>';
       });
-      html += '<div class="receipt__row"><span>저장 상태</span><b>' + (saved ? '이 브라우저에 저장됨' : '저장 실패') + '</b></div>';
+      html += '<div class="receipt__row"><span>접수 상태</span><b id="receipt-status">운영팀으로 전송 중…</b></div>';
       document.getElementById('receipt').innerHTML = html;
 
       Object.keys(forms).forEach(function (k) { forms[k].hidden = true; });
       document.querySelector('.tabs').style.display = 'none';
       successPanel.hidden = false;
       regOverlay.querySelector('.modal').scrollTop = 0;
-      toast('사전 등록이 접수되었습니다 · ' + rec.no);
+
+      sendToSheet(kind, data).then(function () {
+        setSendStatus(true);
+        toast('사전 등록이 정상 접수되었습니다 · ' + rec.no);
+      }).catch(function () {
+        setSendStatus(false);
+        toast('전송에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+      });
     });
   }
 
